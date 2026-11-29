@@ -1,0 +1,37 @@
+//@version=6
+// One sleeve of the recommended portfolio: hold the asset only while it is above its
+// long-term average, and size the position so its risk stays roughly constant.
+// Run it on SPY, QQQ, GLD and BTCUSD separately, on the DAILY chart.
+strategy("Sleeve: SMA trend gate + vol target", overlay = true,
+     initial_capital        = 10000,
+     commission_type        = strategy.commission.percent,
+     commission_value       = 0.05,
+     slippage               = 1,
+     process_orders_on_close = true,
+     calc_on_every_tick     = false)
+
+maLen     = input.int(200,   "Trend filter length")
+volLen    = input.int(20,    "Realised-vol lookback")
+volTarget = input.float(0.10,"Target annual volatility", step = 0.01)
+maxExpo   = input.float(1.0, "Max exposure (1 = no leverage)", step = 0.1)
+band      = input.float(0.05,"Rebalance only if exposure moves more than this", step = 0.01)
+periods   = input.int(252,   "Periods per year (252 shares/ETFs, 365 crypto)")
+
+ma      = ta.sma(close, maLen)
+ret     = close / close[1] - 1
+rvol    = ta.stdev(ret, volLen) * math.sqrt(periods)
+inTrend = not na(ma) and close > ma
+target  = inTrend and rvol > 0 ? math.min(maxExpo, volTarget / rvol) : 0.0
+
+equity  = strategy.equity
+curExpo = equity > 0 ? strategy.position_size * close / equity : 0.0
+
+if barstate.isconfirmed and math.abs(target - curExpo) > band
+    qty = target * equity / close
+    if qty <= 0
+        strategy.close_all("flat")
+    else
+        strategy.order("rebalance", strategy.long, qty = qty - strategy.position_size)
+
+plot(ma, "Trend filter", color.orange)
+bgcolor(inTrend ? color.new(color.green, 92) : color.new(color.red, 92))
